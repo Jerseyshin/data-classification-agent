@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>数据分类处理工具</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 min-h-screen">
+    <div class="container mx-auto px-4 py-8">
+        <h1 class="text-3xl font-bold text-center text-gray-800 mb-8">数据分类处理工具</h1>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- 左侧配置区域 -->
+            <div class="lg:col-span-1">
+                <div class="bg-white rounded-lg shadow p-6">
+                    <h2 class="text-xl font-semibold mb-4 text-gray-700">模型配置</h2>
+
+                    <div class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">模型名称</label>
+                            <input type="text" id="model_name" value="gpt-3.5-turbo"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">模型温度</label>
+                            <input type="number" id="model_temperature" value="0.1" step="0.1" min="0" max="2"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">分析提示词</label>
+                            <textarea id="analyze_prompt" rows="6"
+                                class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500">请对以下数据进行分类，按照内容分为A、B、C三类</textarea>
+                        </div>
+
+                        <button id="save_config" class="w-full bg-blue-600 text-white py-2 px-4 rounded-md hover:bg-blue-700 transition">
+                            保存配置
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 右侧操作区域 -->
+            <div class="lg:col-span-2">
+                <div class="bg-white rounded-lg shadow p-6 mb-6">
+                    <h2 class="text-xl font-semibold mb-4 text-gray-700">文件操作</h2>
+
+                    <div class="space-y-4">
+                        <div class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-blue-500 transition" id="drop_area">
+                            <input type="file" id="file_input" accept=".xlsx" class="hidden">
+                            <p class="text-gray-500 mb-2">拖拽xlsx文件到此处，或者</p>
+                            <button id="select_file" class="bg-blue-600 text-white py-2 px-4 rounded-md hover:bg-blue-700 transition">
+                                选择文件
+                            </button>
+                            <p id="file_name" class="mt-3 text-sm text-gray-600 hidden"></p>
+                        </div>
+
+                        <div class="flex gap-4">
+                            <button id="upload_file" disabled class="flex-1 bg-green-600 text-white py-2 px-4 rounded-md hover:bg-green-700 transition disabled:bg-gray-400 disabled:cursor-not-allowed">
+                                上传文件
+                            </button>
+                            <button id="start_process" disabled class="flex-1 bg-purple-600 text-white py-2 px-4 rounded-md hover:bg-purple-700 transition disabled:bg-gray-400 disabled:cursor-not-allowed">
+                                开始处理
+                            </button>
+                        </div>
+
+                        <div id="download_area" class="hidden">
+                            <a id="download_link" href="" class="block w-full text-center bg-orange-600 text-white py-2 px-4 rounded-md hover:bg-orange-700 transition">
+                                下载处理结果
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 日志区域 -->
+                <div class="bg-white rounded-lg shadow p-6">
+                    <h2 class="text-xl font-semibold mb-4 text-gray-700">处理日志</h2>
+                    <div id="log_area" class="bg-gray-900 text-green-400 p-4 rounded-md h-64 overflow-y-auto font-mono text-sm">
+                        <p>欢迎使用数据分类处理工具，请先配置模型参数并上传文件</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 全局状态
+        let configSaved = false;
+        let fileSelected = false;
+        let fileUploaded = false;
+
+        // DOM元素
+        const modelNameInput = document.getElementById('model_name');
+        const modelTemperatureInput = document.getElementById('model_temperature');
+        const analyzePromptInput = document.getElementById('analyze_prompt');
+        const saveConfigBtn = document.getElementById('save_config');
+        const fileInput = document.getElementById('file_input');
+        const selectFileBtn = document.getElementById('select_file');
+        const fileNameDisplay = document.getElementById('file_name');
+        const uploadFileBtn = document.getElementById('upload_file');
+        const startProcessBtn = document.getElementById('start_process');
+        const downloadArea = document.getElementById('download_area');
+        const downloadLink = document.getElementById('download_link');
+        const logArea = document.getElementById('log_area');
+        const dropArea = document.getElementById('drop_area');
+
+        // 日志函数
+        function addLog(message) {
+            const p = document.createElement('p');
+            p.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logArea.appendChild(p);
+            logArea.scrollTop = logArea.scrollHeight;
+        }
+
+        // 保存配置
+        saveConfigBtn.addEventListener('click', async () => {
+            const config = {
+                model_name: modelNameInput.value.trim(),
+                model_temperature: parseFloat(modelTemperatureInput.value),
+                analyze_prompt: analyzePromptInput.value.trim()
+            };
+
+            if (!config.model_name || isNaN(config.model_temperature) || !config.analyze_prompt) {
+                addLog('错误：请填写完整的配置参数');
+                return;
+            }
+
+            try {
+                const res = await fetch('/config', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(config)
+                });
+                const data = await res.json();
+                if (data.success) {
+                    addLog(data.message);
+                    configSaved = true;
+                    updateButtonStates();
+                } else {
+                    addLog(`错误：${data.message}`);
+                }
+            } catch (e) {
+                addLog(`网络错误：${e.message}`);
+            }
+        });
+
+        // 选择文件
+        selectFileBtn.addEventListener('click', () => {
+            fileInput.click();
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                const file = e.target.files[0];
+                fileNameDisplay.textContent = `已选择文件：${file.name}`;
+                fileNameDisplay.classList.remove('hidden');
+                fileSelected = true;
+                fileUploaded = false;
+                downloadArea.classList.add('hidden');
+                updateButtonStates();
+            }
+        });
+
+        // 拖拽上传
+        dropArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropArea.classList.add('border-blue-500');
+        });
+
+        dropArea.addEventListener('dragleave', () => {
+            dropArea.classList.remove('border-blue-500');
+        });
+
+        dropArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropArea.classList.remove('border-blue-500');
+            if (e.dataTransfer.files.length > 0) {
+                const file = e.dataTransfer.files[0];
+                if (file.name.endsWith('.xlsx')) {
+                    fileInput.files = e.dataTransfer.files;
+                    fileNameDisplay.textContent = `已选择文件：${file.name}`;
+                    fileNameDisplay.classList.remove('hidden');
+                    fileSelected = true;
+                    fileUploaded = false;
+                    downloadArea.classList.add('hidden');
+                    updateButtonStates();
+                } else {
+                    addLog('错误：仅支持xlsx格式文件');
+                }
+            }
+        });
+
+        // 上传文件
+        uploadFileBtn.addEventListener('click', async () => {
+            if (!fileSelected) {
+                addLog('错误：请先选择文件');
+                return;
+            }
+
+            const formData = new FormData();
+            formData.append('file', fileInput.files[0]);
+
+            uploadFileBtn.disabled = true;
+            addLog('正在上传文件...');
+
+            try {
+                const res = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                });
+                const data = await res.json();
+                if (data.success) {
+                    addLog(data.message);
+                    fileUploaded = true;
+                    if (data.logs) data.logs.forEach(log => addLog(log));
+                } else {
+                    addLog(`错误：${data.message}`);
+                    if (data.logs) data.logs.forEach(log => addLog(log));
+                }
+            } catch (e) {
+                addLog(`网络错误：${e.message}`);
+            } finally {
+                uploadFileBtn.disabled = false;
+                updateButtonStates();
+            }
+        });
+
+        // 开始处理
+        startProcessBtn.addEventListener('click', async () => {
+            if (!fileUploaded) {
+                addLog('错误：请先上传文件');
+                return;
+            }
+
+            startProcessBtn.disabled = true;
+            addLog('开始处理文件...');
+
+            try {
+                const res = await fetch('/process', { method: 'POST' });
+                const data = await res.json();
+                if (data.success) {
+                    addLog(data.message);
+                    if (data.logs) data.logs.forEach(log => addLog(log));
+                    downloadLink.href = data.download_url;
+                    downloadArea.classList.remove('hidden');
+                } else {
+                    addLog(`错误：${data.message}`);
+                    if (data.logs) data.logs.forEach(log => addLog(log));
+                }
+            } catch (e) {
+                addLog(`网络错误：${e.message}`);
+            } finally {
+                startProcessBtn.disabled = false;
+            }
+        });
+
+        // 更新按钮状态
+        function updateButtonStates() {
+            uploadFileBtn.disabled = !configSaved || !fileSelected;
+            startProcessBtn.disabled = !configSaved || !fileUploaded;
+        }
+
+        // 定时拉取日志
+        setInterval(async () => {
+            if (configSaved) {
+                try {
+                    const res = await fetch('/logs');
+                    const data = await res.json();
+                    // 清空现有日志重新添加，避免重复
+                    logArea.innerHTML = '';
+                    data.logs.forEach(log => addLog(log));
+                } catch (e) {}
+            }
+        }, 1000);
+    </script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+# 虚拟环境
+agentVenv/
+venv/
+.env/
+
+# 临时文件
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# 上传和输出文件
+uploads/
+outputs/
+
+# IDE配置
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 系统文件
+.DS_Store
+Thumbs.db
